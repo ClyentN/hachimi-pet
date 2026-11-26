@@ -658,6 +658,16 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({ open, bridgePort, quota,
                     {summary.conversations} 会话 · {summary.toolCalls.toLocaleString('en-US')} 工具
                   </div>
                 </div>
+
+                <div className="stats-kpi-card">
+                  <div className="stats-kpi-label">等效 API 费用</div>
+                  <div className="stats-kpi-val" style={{ color: '#fbbf24' }}>
+                    ¥{(summary.costCny ?? 0).toFixed(2)}
+                  </div>
+                  <div className="stats-kpi-sub">
+                    ${(summary.costUsd ?? 0).toFixed(2)} · 缓存省 ¥{(summary.savedCny ?? 0).toFixed(2)}
+                  </div>
+                </div>
               </div>
             )}
 
@@ -787,6 +797,7 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({ open, bridgePort, quota,
                         <th>模型</th>
                         <th className="num">轮次</th>
                         <th className="num">总消耗</th>
+                        <th className="num">等效费用</th>
                         <th className="num">缓存率</th>
                         <th className="num">组周额度消耗</th>
                         <th className="num">新输入 / 缓存 / 输出</th>
@@ -828,6 +839,13 @@ export const StatsPanel: React.FC<StatsPanelProps> = ({ open, bridgePort, quota,
                             </td>
                             <td className="num">{m.turns.toLocaleString('en-US')}</td>
                             <td className="num strong">{formatCompactTokens(m.totalTokens)}</td>
+                            <td
+                              className="num"
+                              style={{ color: '#fbbf24' }}
+                              title={`$${(m.costUsd ?? 0).toFixed(3)} · 缓存省 ¥${(m.savedCny ?? 0).toFixed(2)}`}
+                            >
+                              ¥{(m.costCny ?? 0).toFixed(2)}
+                            </td>
                             <td
                               className="num"
                               style={{

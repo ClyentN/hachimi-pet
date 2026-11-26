@@ -159,6 +159,10 @@ export interface UsageModelBreakdown {
   cacheHitRate: number;
   sharePercent: number;
   toolCalls: number;
+  costUsd?: number;
+  costCny?: number;
+  savedUsd?: number;
+  savedCny?: number;
 }
 
 export interface UsageTrendBucket {
@@ -214,6 +218,10 @@ export interface UsageStatsResponse {
     conversations: number;
     toolCalls: number;
     avgTokensPerTurn: number;
+    costUsd?: number;
+    costCny?: number;
+    savedUsd?: number;
+    savedCny?: number;
   };
   byModel: UsageModelBreakdown[];
   trend: {
@@ -275,6 +283,10 @@ export interface ModelDetailStatsResponse {
     conversations: number;
     toolCalls: number;
     avgTokensPerTurn: number;
+    costUsd?: number;
+    costCny?: number;
+    savedUsd?: number;
+    savedCny?: number;
   };
   topTools: UsageToolItem[];
   tab: 'turns' | 'conversations';

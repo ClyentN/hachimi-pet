@@ -4,6 +4,39 @@ const path = require('node:path');
 const { readSingleAnnotation } = require('./antigravity-catalog.cjs');
 
 const BRAIN_DIR = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+const USD_TO_CNY = 7.25;
+
+const DEFAULT_PRICING = [
+  { match: /gemini.*flash[-_ ]?lite/i, input: 0.075, cache: 0.01875, output: 0.30 },
+  { match: /gemini.*flash/i, input: 0.15, cache: 0.0375, output: 0.60 },
+  { match: /gemini.*(?:pro|neon|ultra|carbon|argon|hydrogen)/i, input: 1.25, cache: 0.3125, output: 10.00 },
+  { match: /gemini|orchestrator/i, input: 1.00, cache: 0.25, output: 4.00 },
+  { match: /claude.*opus/i, input: 15.00, cache: 1.50, output: 75.00 },
+  { match: /claude.*haiku/i, input: 0.80, cache: 0.08, output: 4.00 },
+  { match: /claude/i, input: 3.00, cache: 0.30, output: 15.00 },
+  { match: /(?:gpt-4o-mini|o4-mini|o3-mini|mini)/i, input: 0.15, cache: 0.075, output: 0.60 },
+  { match: /(?:gpt|chatgpt|openai|o1|o3)/i, input: 2.50, cache: 1.25, output: 10.00 },
+];
+const FALLBACK_PRICE = { input: 1.00, cache: 0.25, output: 4.00 };
+
+function getModelPricing(modelName) {
+  const name = String(modelName || '').trim();
+  for (const rule of DEFAULT_PRICING) {
+    if (rule.match.test(name)) return rule;
+  }
+  return FALLBACK_PRICE;
+}
+
+function computeStepCost(inputTokens, cacheReadTokens, outputTokens, modelName) {
+  const price = getModelPricing(modelName);
+  const inCost = (inputTokens / 1_000_000) * price.input;
+  const cacheCost = (cacheReadTokens / 1_000_000) * price.cache;
+  const outCost = (outputTokens / 1_000_000) * price.output;
+  const uncachedCost = (cacheReadTokens / 1_000_000) * price.input;
+  const costUsd = inCost + cacheCost + outCost;
+  const savedUsd = Math.max(0, uncachedCost - cacheCost);
+  return { costUsd, savedUsd };
+}
 
 /**
  * Incremental per-conversation parse cache keyed by conversationId.
@@ -251,6 +284,8 @@ async function readUsageStats({ preset = '7d', start = '', end = '', titleLookup
   let totalInput = 0;
   let totalCacheRead = 0;
   let totalOutput = 0;
+  let totalCostUsd = 0;
+  let totalSavedUsd = 0;
   let totalTurns = 0;
   let rootTurns = 0;
   let subagentTurns = 0;
@@ -322,9 +357,12 @@ async function readUsageStats({ preset = '7d', start = '', end = '', titleLookup
       if (ts > maxTs) maxTs = ts;
 
       const stepTotal = ev.inTok + ev.cacheTok + ev.outTok;
+      const { costUsd, savedUsd } = computeStepCost(ev.inTok, ev.cacheTok, ev.outTok, ev.model);
       totalInput += ev.inTok;
       totalCacheRead += ev.cacheTok;
       totalOutput += ev.outTok;
+      totalCostUsd += costUsd;
+      totalSavedUsd += savedUsd;
       totalTurns += 1;
       totalToolCalls += ev.tools.length;
 
@@ -355,6 +393,8 @@ async function readUsageStats({ preset = '7d', start = '', end = '', titleLookup
           outputTokens: 0,
           totalTokens: 0,
           toolCalls: 0,
+          costUsd: 0,
+          savedUsd: 0,
         };
         modelMap.set(ev.model, mEntry);
       }
@@ -364,6 +404,8 @@ async function readUsageStats({ preset = '7d', start = '', end = '', titleLookup
       mEntry.outputTokens += ev.outTok;
       mEntry.totalTokens += stepTotal;
       mEntry.toolCalls += ev.tools.length;
+      mEntry.costUsd += costUsd;
+      mEntry.savedUsd += savedUsd;
 
       for (const toolName of ev.tools) {
         toolMap.set(toolName, (toolMap.get(toolName) || 0) + 1);
@@ -438,6 +480,10 @@ async function readUsageStats({ preset = '7d', start = '', end = '', titleLookup
       const mPrompt = m.inputTokens + m.cacheReadTokens;
       return {
         ...m,
+        costUsd: Number(m.costUsd.toFixed(4)),
+        costCny: Number((m.costUsd * USD_TO_CNY).toFixed(2)),
+        savedUsd: Number(m.savedUsd.toFixed(4)),
+        savedCny: Number((m.savedUsd * USD_TO_CNY).toFixed(2)),
         cacheHitRate: mPrompt > 0 ? Number(((m.cacheReadTokens / mPrompt) * 100).toFixed(1)) : 0,
         sharePercent: totalTokens > 0 ? Number(((m.totalTokens / totalTokens) * 100).toFixed(1)) : 0,
       };
@@ -493,6 +539,10 @@ async function readUsageStats({ preset = '7d', start = '', end = '', titleLookup
       conversations: convoSummaries.length,
       toolCalls: totalToolCalls,
       avgTokensPerTurn: totalTurns > 0 ? Math.round(totalTokens / totalTurns) : 0,
+      costUsd: Number(totalCostUsd.toFixed(4)),
+      costCny: Number((totalCostUsd * USD_TO_CNY).toFixed(2)),
+      savedUsd: Number(totalSavedUsd.toFixed(4)),
+      savedCny: Number((totalSavedUsd * USD_TO_CNY).toFixed(2)),
     },
     byModel,
     trend: {
@@ -536,6 +586,8 @@ async function readModelDetailStats({
   let totalInput = 0;
   let totalCacheRead = 0;
   let totalOutput = 0;
+  let totalCostUsd = 0;
+  let totalSavedUsd = 0;
   let totalTurns = 0;
   let rootTurns = 0;
   let subagentTurns = 0;

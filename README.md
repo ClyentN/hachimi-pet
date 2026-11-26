@@ -13,6 +13,17 @@
 
 ---
 
+## ✨ 二次修改说明 · Fork Modifications
+
+本仓库 Fork 自 [`hwt675217/hachimi-pet`](https://github.com/hwt675217/hachimi-pet)（基于 **AGPL-3.0-or-later** 协议，物理/骨骼引擎衍生自 Coopanion），并融合了个人旧版账单挂件 `antigravity-gemini-widget` 的交互设计：
+
+- **双形态统计账单面板**：
+  - **小形态（迷你账单）**：鼠标悬停头顶 `📊` 图标即刻预览（离开立即收起），点击 `📊` 可固定/取消固定；展示今日 Token、等效 API 费用（¥）、输入/缓存/输出明细及 Gemini / Claude 5h 与周额度进度条，点击「展开 ⤢」打开完整看板。
+  - **展开形态（完整统计看板）**：新增等效 API 费用（CNY/USD）与缓存节省估算（`stats-reader.cjs` + `StatsPanel.tsx`）。
+- **精简完成状态气泡**：任务结束时头顶状态展示为 `已完成|token数`（例如 `已完成|127.4K`）。
+
+---
+
 ## 📁 仓库结构 · Repository Structure
 
 本仓库包含**可直接安装的便携插件包**与**完整可编译源代码**：

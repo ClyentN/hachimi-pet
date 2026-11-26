@@ -72,6 +72,129 @@ function renderQuotaBucketMeta(bucket: QuotaBucket | null): { pctText: string; u
   };
 }
 
+function formatCompactTokens(n?: number): string {
+  const v = Number(n || 0);
+  if (v >= 1_000_000) return `${(v / 1_000_000).toFixed(2)}M`;
+  if (v >= 1_000) return `${(v / 1_000).toFixed(1)}K`;
+  return String(v);
+}
+
+interface MiniBillProps {
+  quota?: QuotaSummary | null;
+  onExpand?: () => void;
+  onHide: () => void;
+}
+
+const MiniBill: React.FC<MiniBillProps> = ({ quota, onExpand, onHide }) => {
+  const [data, setData] = useState<{
+    summary?: {
+      totalTokens: number;
+      inputTokens: number;
+      cacheReadTokens: number;
+      outputTokens: number;
+      cacheHitRate: number;
+      costCny?: number;
+    };
+  } | null>(null);
+
+  useEffect(() => {
+    let dead = false;
+    const base = window.location.protocol.startsWith('http') ? '' : 'http://127.0.0.1:17890';
+    const load = async () => {
+      try {
+        const r = await fetch(`${base}/api/stats?preset=today`);
+        if (!r.ok) return;
+        const j = await r.json();
+        if (!dead) setData(j);
+      } catch {
+        // ignore
+      }
+    };
+    load();
+    const t = window.setInterval(load, 30000);
+    return () => {
+      dead = true;
+      clearInterval(t);
+    };
+  }, []);
+
+  const sm = data?.summary;
+  const groups = quota?.groups || [];
+  const renderRow = (lbl: string, item: QuotaBucket | null) => {
+    if (!item) return null;
+    const meta = renderQuotaBucketMeta(item);
+    return (
+      <div className="mb-qrow">
+        <span className="mb-qlbl">{lbl}</span>
+        <div className="mb-qtrack">
+          <div
+            className="mb-qfill"
+            style={{
+              width: `${Math.max(0, Math.min(100, item.remainingPercent))}%`,
+              backgroundColor: meta.color,
+            }}
+          />
+        </div>
+        <span className="mb-qpct" title={meta.usedText}>
+          {Math.round(item.remainingPercent)}%
+        </span>
+        <span className="mb-qrst">{meta.resetText}</span>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="mini-bill"
+      data-pet-interactive="true"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      <div className="mb-head">
+        <span className="mb-title">📊 今日账单</span>
+        <div className="mb-actions">
+          {onExpand && (
+            <button
+              type="button"
+              className="mb-btn"
+              title="展开完整统计面板"
+              onClick={onExpand}
+            >
+              展开 ⤢
+            </button>
+          )}
+          <button type="button" className="mb-btn" title="收起" onClick={onHide}>
+            ✕
+          </button>
+        </div>
+      </div>
+      <div className="mb-hero">
+        <div>
+          <div className="mb-lbl">今日 Token</div>
+          <div className="mb-xl">{sm ? formatCompactTokens(sm.totalTokens) : '--'}</div>
+        </div>
+        <div className="mb-right">
+          <div className="mb-lbl">等效费用</div>
+          <div className="mb-cost">
+            {sm ? `¥${Number(sm.costCny || 0).toFixed(2)}` : '--'}
+          </div>
+        </div>
+      </div>
+      <div className="mb-sub">
+        {sm
+          ? `输入 ${formatCompactTokens(sm.inputTokens)} · 缓存 ${formatCompactTokens(sm.cacheReadTokens)} · 输出 ${formatCompactTokens(sm.outputTokens)} · 命中 ${Number(sm.cacheHitRate || 0).toFixed(0)}%`
+          : '读取中…'}
+      </div>
+      {groups.map((g) => (
+        <div key={g.id} className="mb-group">
+          <div className="mb-gname">{g.shortName || g.displayName}</div>
+          {renderRow('5h', g.fiveHour)}
+          {renderRow('周', g.weekly)}
+        </div>
+      ))}
+    </div>
+  );
+};
+
 export const StatusBubble: React.FC<StatusBubbleProps> = ({
   anchor,
   status,
@@ -87,6 +210,33 @@ export const StatusBubble: React.FC<StatusBubbleProps> = ({
   hudGap,
 }) => {
   const [typedSpeech, setTypedSpeech] = useState('');
+  const [mbOn, setMbOn] = useState(() => {
+    try {
+      return localStorage.getItem('hachimiMiniPin') === '1';
+    } catch {
+      return false;
+    }
+  });
+  const [mbHov, setMbHov] = useState(false);
+  const toggleMb = () =>
+    setMbOn((v) => {
+      const next = !v;
+      try {
+        localStorage.setItem('hachimiMiniPin', next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  const hideMb = () => {
+    setMbOn(false);
+    setMbHov(false);
+    try {
+      localStorage.setItem('hachimiMiniPin', '0');
+    } catch {
+      // ignore
+    }
+  };
   const bubbleRef = useRef<HTMLDivElement>(null);
   const [bubbleSize, setBubbleSize] = useState({ width: 0, height: 0 });
 
@@ -247,11 +397,12 @@ export const StatusBubble: React.FC<StatusBubbleProps> = ({
         const defIdx = Math.min(Math.max(0, groups.length - 1), Math.max(0, quota?.defaultGroupIndex ?? 0));
         const defGroup = groups[defIdx];
         const hasQuota = Boolean(defGroup && (defGroup.fiveHour || defGroup.weekly));
-        if (!hasQuota && !onOpenStats) return null;
+        if (!hasQuota && !onOpenStats && !quota) return null;
         const p5 = defGroup?.fiveHour ? defGroup.fiveHour.remainingPercent : 100;
         const pw = defGroup?.weekly ? defGroup.weekly.remainingPercent : 100;
         return (
-          <div className="quota-bar">
+          <div className="mb-wrap">
+            <div className="quota-bar">
             {hasQuota && defGroup && (
               <div className="telemetry-chip quota-chip" data-pet-interactive="true">
                 <span className="quota-prefix">{defGroup.shortName}</span>
@@ -315,19 +466,22 @@ export const StatusBubble: React.FC<StatusBubbleProps> = ({
               </div>
             )}
 
-            {onOpenStats && (
-              <button
-                type="button"
-                className="telemetry-chip stats-trigger-chip"
-                data-pet-interactive="true"
-                onClick={onOpenStats}
-                aria-label="打开模型消耗统计面板"
-              >
-                <span>📊</span>
-                <div className="telemetry-tooltip">模型消耗 &amp; 缓存统计面板</div>
-              </button>
-            )}
+            <button
+              type="button"
+              className={`telemetry-chip stats-trigger-chip${mbOn ? ' active' : ''}`}
+              data-pet-interactive="true"
+              onMouseEnter={() => setMbHov(true)}
+              onMouseLeave={() => setMbHov(false)}
+              onClick={toggleMb}
+              aria-label="切换账单小面板"
+            >
+              <span>📊</span>
+            </button>
           </div>
+          {(mbOn || mbHov) && (
+            <MiniBill quota={quota} onExpand={onOpenStats} onHide={hideMb} />
+          )}
+        </div>
         );
       })()}
     </div>

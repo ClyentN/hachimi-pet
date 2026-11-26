@@ -264,6 +264,25 @@ function createBridgeServer({ port = DEFAULT_PORT, onShowPanel, onCheckPixels, o
   let quotaSummary = null;
   let quotaPending = false;
 
+  function completedBadge(s) {
+    let n = 0;
+    try {
+      const tp = s.transcriptPath || findTranscriptPath(s.conversationId);
+      if (tp && fs.existsSync(tp)) {
+        const lines = fs.readFileSync(tp, 'utf8').split(/\r?\n/);
+        for (let i = lines.length - 1; i >= 0; i--) {
+          if (!lines[i]) continue;
+          let j;
+          try { j = JSON.parse(lines[i]); } catch { continue; }
+          if (j.type === 'USER_INPUT' && j.source === 'USER_EXPLICIT') break;
+          n += (Number(j.input_tokens) || 0) + (Number(j.cache_read_tokens) || 0) + (Number(j.output_tokens) || 0);
+        }
+      }
+    } catch { /* ignore */ }
+    if (n <= 0) return '已完成';
+    const t = n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1)}K` : String(n);
+    return `已完成|${t}`;
+  }
   function shortTitleLabel(t, maxLen = 18) {
     const clean = String(t || '').replace(/\s+/g, ' ').trim();
     if (!clean) return '';
@@ -1001,7 +1020,7 @@ function createBridgeServer({ port = DEFAULT_PORT, onShowPanel, onCheckPixels, o
           return { decision: 'stop' };
         } else {
           s.status = 'AWAITING_NEXT';
-          s.badge = '🎉 本轮任务已完成';
+          s.badge = completedBadge(s);
           broadcast('pet:Reaction', {
             expression: 'happy',
             motion: 'hop',
@@ -1081,7 +1100,7 @@ function createBridgeServer({ port = DEFAULT_PORT, onShowPanel, onCheckPixels, o
 
     s.status = 'AWAITING_NEXT';
     s.lastAssistantReply = summary;
-    s.badge = '🎉 本轮已完成';
+    s.badge = completedBadge(s);
     refreshSessionTelemetry(cid);
 
     broadcast('pet:Reaction', {
@@ -1275,7 +1294,7 @@ function createBridgeServer({ port = DEFAULT_PORT, onShowPanel, onCheckPixels, o
       if (ev.finalTurn) {
         s.status = 'AWAITING_NEXT';
         const label = shortTitleLabel(s.title || s.projectName);
-        s.badge = label ? `🎉 已完成 · ${label}` : '🎉 本轮回复已完成';
+        s.badge = completedBadge(s);
       }
       // Avoid duplicating identical consecutive assistant messages
       const lastMsg = s.messages[s.messages.length - 1];
